@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.sqlite
+*.db
+.env
+.venv/
+venv/
+env/
+build/
+dist/
+.eggs/
+*.egg-info/
+
+# FastAPI / logs
+*.log
+logs/
+
+# Node / React
+megawhale-ui/node_modules/
+megawhale-ui/dist/
+megawhale-ui/.vite/
+megawhale-ui/.env
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Coverage / Testing
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Docker (future)
+docker-compose.override.yml
