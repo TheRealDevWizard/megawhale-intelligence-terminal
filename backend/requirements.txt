@@ -1,0 +1,8 @@
+
+fastapi
+uvicorn
+aiohttp
+python-dotenv
+openai
+pydantic
+sqlite-utils
