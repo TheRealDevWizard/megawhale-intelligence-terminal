@@ -282,7 +282,7 @@ megawhale/
 🛠 Installation
 Backend
 pip install -r requirements.txt
-uvicorn backend.dashboard_api:app --reload
+uvicorn backend.dashboard_app:app --reload
 Frontend
 cd megawhale-ui
 npm install

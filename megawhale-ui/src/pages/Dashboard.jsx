@@ -9,6 +9,7 @@ import WatchlistTable from "../components/WatchlistTable";
 import PerformancePanel from "../components/PerformancePanel";
 import SelfAuditPanel from "../components/SelfAuditPanel";
 import PortfolioPanel from "../components/PortfolioPanel";
+import CandidatesTable from "../components/CandidatesTable";
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
@@ -34,26 +35,31 @@ export default function Dashboard() {
     socket.onclose = () => setWsStatus("disconnected");
     socket.onerror = () => setWsStatus("error");
 
+
     socket.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === "live_state") {
-          setData((prev) => ({
-            ...(prev || {}),
-            regime: msg.regime ?? prev?.regime,
-            risk: msg.risk ?? prev?.risk,
-            meta: { ...(prev?.meta || {}), ...(msg.meta || {}) },
-          }));
+          setData((prev) => {
+            const next = { ...(prev || {}) };
+
+            if (msg.regime) next.regime = msg.regime;
+            if (msg.risk) next.risk = msg.risk;
+
+            next.meta = next.meta || {};
+            if (msg.meta?.last_eval) next.meta.last_eval = msg.meta.last_eval;
+
+            return next;
+          });
         }
-      } catch (e) {
-        // ignore parse errors
+      } catch {
+        // ignore
       }
     };
-
     return () => {
-      if (socket && socket.readyState === WebSocket.OPEN) socket.close();
+        socket?.close();
     };
-  }, []);
+    }, []);
 
   if (error) {
     return (
@@ -75,6 +81,10 @@ export default function Dashboard() {
         <RegimePanel regime={data?.regime} lastEval={data?.meta?.last_eval} />
         <AggressionPanel regime={data?.regime} />
         <PortfolioPanel />
+      </div>
+
+      <div className="mb-6">
+        <CandidatesTable candidates={data?.candidates} />
       </div>
 
       <div className="mb-6">
