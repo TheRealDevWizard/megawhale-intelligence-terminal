@@ -223,6 +223,14 @@ def create_app(state: Optional[AppState] = None) -> FastAPI:
 
     @app.get("/api/dashboard")
     def api_dashboard():
+        
+        watch = state.risk_watchlist.snapshot()
+        
+        black = sum(1 for v in watch.values() if v.get("list_type") == "black")
+        grey = sum(1 for v in watch.values() if v.get("list_type") == "grey")
+        rug = sum(1 for v in watch.values() if v.get("list_type") == "rug")
+
+        
         return {
             "regime": state.last_regime,
             "risk": {
@@ -230,9 +238,17 @@ def create_app(state: Optional[AppState] = None) -> FastAPI:
                 "risk_memory_counts": state.risk_memory.snapshot(),
                 "dev_pattern_stats": state.dev_patterns.snapshot(),
             },
+            "Summary": {
+                "blacklist_count": black,
+                "greylist_count": grey,
+                "ruglist_count": rug,
+            },
+            
             "meta": {
                 "heartbeat": state.last_heartbeat_at,
                 "last_eval": state.last_eval,
+        
+            
             },
         }
 
