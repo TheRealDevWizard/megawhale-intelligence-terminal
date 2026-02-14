@@ -1,4 +1,3 @@
-# core/aggression_manager.py
 
 class AggressionManager:
 

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
-from backend.config.settings import settings
 from backend.skills.dexscreener_client import DexPair
 
 
@@ -15,9 +14,11 @@ class MomentumCandidate:
     score: float
     liquidity_usd: float
     volume_h24: float
+    volume_h1: float
     age_minutes: float
     price_change_h1: float
     url: str
+    vol_liq_ratio: float
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -25,35 +26,44 @@ class MomentumCandidate:
 
 class MomentumEngine:
     """
-    Filters + scores DexPair objects into trade/research candidates.
-    Keep it deterministic and dependency-light.
+    Scores DexPair objects into research/trade candidates.
+
+    IMPORTANT:
+      - Do NOT age-filter here.
+      - The DexScreenerClient.pull_trade_universe() already curates:
+            (new pairs within window) OR (legacy symbols)
+      - This class should only rank/score what it's given.
     """
 
-    def filter_and_score(self, pairs: List[DexPair]):
+    def filter_and_score(self, pairs: List[DexPair], limit: int = 30) -> Tuple[List[MomentumCandidate], Dict[str, Any]]:
         out: List[MomentumCandidate] = []
-        rejects = {"liq": 0, "vol": 0, "age": 0}
         seen = 0
 
         for p in pairs:
             seen += 1
-            age = float(p.age_minutes) if p.age_minutes is not None else 999999.0
+            age = float(p.age_minutes) if p.age_minutes is not None else 9e12
 
-            # Hard filters from settings (.env)
-            if p.liquidity_usd < settings.min_liquidity_usd:
-                rejects["liq"] += 1
-                continue
-            if p.volume_h24 < settings.min_volume_h24_usd:
-                rejects["vol"] += 1
-                continue
-            if age > settings.new_pair_max_age_minutes:
-                rejects["age"] += 1
-                continue
+            liq = float(p.liquidity_usd or 0.0)
+            v24 = float(p.volume_h24 or 0.0)
+            v1 = float(p.volume_h1 or 0.0)
+            pc1 = float(p.price_change_h1 or 0.0)
 
-            # Score: volume impulse + price impulse - age penalty
+            # ratio features (safe)
+            vol_liq = (v24 / max(liq, 1.0))
+            vol1_liq = (v1 / max(liq, 1.0))
+
+            # scoring:
+            # - prefer higher volume/liquidity
+            # - reward recent activity (h1)
+            # - mild reward for volatility/impulse
+            # - small age penalty (but NOT a hard cutoff)
             score = (
-                (p.volume_h24 / 100000.0)
-                + (abs(p.price_change_h1) / 10.0)
-                - (age / 120.0)
+                (v24 / 50_000.0)               # 20k-200k gives nice spread
+                + (v1 / 10_000.0)              # near-term activity
+                + (abs(pc1) / 5.0)             # price impulse
+                + (vol_liq * 10.0)             # efficiency
+                + (vol1_liq * 25.0)            # “burst”
+                - (age / 20_000.0)             # very soft penalty (~1pt per 2 weeks)
             )
 
             out.append(
@@ -62,13 +72,21 @@ class MomentumEngine:
                     chain=p.chain_id,
                     pair_address=p.pair_address,
                     score=float(score),
-                    liquidity_usd=p.liquidity_usd,
-                    volume_h24=p.volume_h24,
+                    liquidity_usd=liq,
+                    volume_h24=v24,
+                    volume_h1=v1,
                     age_minutes=age,
-                    price_change_h1=p.price_change_h1,
+                    price_change_h1=pc1,
                     url=p.url or "",
+                    vol_liq_ratio=float(vol_liq),
                 )
             )
-            
+
         out.sort(key=lambda x: x.score, reverse=True)
-        return out[:30], {"seen": seen, "rejects": rejects, "passed": len(out)}
+
+        stats = {
+            "seen": seen,
+            "passed": len(out),
+            "returned": min(int(limit), len(out)),
+        }
+        return out[: int(limit)], stats

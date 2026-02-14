@@ -78,6 +78,7 @@ class RiskController:
 
         # 1) Structured risk
         structured = self.scanner.evaluate(pair_data)
+        self.dev_patterns.update(token, structured)
 
         # 2) Optional AI overlay (kept optional and bounded)
         ai_overlay = None

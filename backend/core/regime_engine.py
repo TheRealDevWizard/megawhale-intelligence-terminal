@@ -1,6 +1,3 @@
-
-# core/regime_engine.py
-
 import aiohttp
 from openai import OpenAI
 import os

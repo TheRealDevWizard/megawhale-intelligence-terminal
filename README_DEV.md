@@ -222,63 +222,97 @@ Trade replay viewer
 WebSocket live feed
 
 🏗 Project Structure
+
 megawhale/
-│
 ├── backend/
 │   ├── agents/
+│   │   ├── __init__.py
 │   │   └── orchestrator.py
 │   │
-│   ├── core/
-│   │   ├── capital_manager.py
-│   │   ├── aggression_manager.py
-│   │   ├── ev_engine.py
-│   │   ├── regime_engine.py
-│   │   ├── performance_tracker.py
-│   │   ├── simulation_engine.py
-│   │   ├── self_audit_engine.py
-│   │   └── risk_controller.py
-│   │
-│   ├── skills/
-│   │   ├── telegram_signal.py
-│   │   ├── twitter_signal.py
-│   │   ├── signal_aggregator.py
-│   │   ├── ai_signal_analyzer.py
-│   │   ├── momentum_engine.py
-│   │   ├── momentum_memory.py
-│   │   ├── risk_scanner.py
-│   │   ├── risk_memory.py
-│   │   ├── risk_watchlist.py
-│   │   ├── dev_pattern_engine.py
-│   │   └── risk_consensus_engine.py
+│   ├── config/
+│   │   ├── __init__.py
+│   │   └── settings.py
 │   │
 │   ├── control/
-│   │   ├── trade_model.py
-│   │   ├── trade_classifier.py
+│   │   ├── __init__.py
+│   │   ├── cli_interface.py
 │   │   ├── confirmation_router.py
 │   │   ├── telegram_interface.py
-│   │   └── cli_interface.py
+│   │   ├── trade_classifier.py
+│   │   └── trade_model.py
+│   │
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── aggression_manager.py
+│   │   ├── capital_manager.py
+│   │   ├── ev_engine.py
+│   │   ├── performance_tracker.py
+│   │   ├── regime_engine.py
+│   │   ├── risk_controller.py
+│   │   ├── self_audit_engine.py
+│   │   └── simulation_engine.py
+│   │
+│   ├── skills/
+│   │   ├── __init__.py
+│   │   ├── ai_signal_analyzer.py
+│   │   ├── dev_pattern_engine.py
+│   │   ├── dexscreener_client.py
+│   │   ├── momentum_engine.py
+│   │   ├── momentum_memory.py
+│   │   ├── risk_consensus_engine.py
+│   │   ├── risk_memory.py
+│   │   ├── risk_scanner.py
+│   │   ├── risk_watchlist.py
+│   │   ├── signal_aggregator.py
+│   │   ├── telegram_signal.py
+│   │   └── twitter_signal.py
 │   │
 │   ├── storage/
+│   │   ├── __init__.py
 │   │   ├── db.py
 │   │   └── trades.sqlite
 │   │
-│   ├── config/
-│   │   └── settings.py
-│   │
-│   └── dashboard_api.py
+│   └── dashboard_app.py
 │
 ├── megawhale-ui/
 │   ├── src/
+│   │   ├── assets/
+│   │   │   └── react.svg
 │   │   ├── components/
-│   │   ├── pages/
+│   │   │   ├── AggressionPanel.jsx
+│   │   │   ├── CandidatesTable.jsx
+│   │   │   ├── PerformancePanel.jsx
+│   │   │   ├── PortfolioPanel.jsx
+│   │   │   ├── RegimePanel.jsx
+│   │   │   ├── SelfAuditPanel.jsx
+│   │   │   └── WatchlistTable.jsx
 │   │   ├── hooks/
+│   │   │   └── useWebSocket.js
+│   │   ├── lib/
+│   │   │   ├── api.js
+│   │   │   └── ws.js
+│   │   ├── pages/
+│   │   │   └── Dashboard.jsx
 │   │   ├── store/
+│   │   │   └── useStore.js
 │   │   ├── App.jsx
+│   │   ├── App.css
+│   │   ├── index.css
 │   │   └── main.jsx
 │   │
-│   └── tailwind.config.js
+│   ├── index.html
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── postcss.config.js
+│   ├── tailwind.config.js
+│   └── vite.config.js
 │
+├── Makefile
+├── README.md
+├── README_DEV.md
+├── ROADMAP.md
 └── .env
+
 🛠 Installation
 Backend
 pip install -r requirements.txt

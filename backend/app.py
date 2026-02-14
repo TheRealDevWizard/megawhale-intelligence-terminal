@@ -4,9 +4,9 @@ import asyncio
 import contextlib
 import random
 from datetime import datetime
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config.settings import settings
@@ -19,7 +19,7 @@ from backend.skills.risk_watchlist import RiskWatchlist
 from backend.skills.dev_pattern_engine import DeveloperPatternEngine
 from backend.skills.risk_consensus_engine import RiskConsensusEngine
 from backend.skills.momentum_memory import MomentumMemory
-from backend.skills.dexscreener_client import DexScreenerClient
+from backend.skills.dexscreener_client import DexScreenerClient, DexPair
 from backend.skills.momentum_engine import MomentumEngine
 
 
@@ -54,17 +54,19 @@ class AppState:
             enable_ai_overlay=settings.enable_ai_overlay,
         )
 
-        # Momentum / Dex (Option B)
+        # Momentum / Dex
         self.momentum_memory = MomentumMemory()
-        self.dex = DexScreenerClient(min_interval_sec=1.2)
+        self.dex = DexScreenerClient(min_interval_sec=1.2, timeout_sec=12.0, max_concurrency=6)
         self.momentum = MomentumEngine()
+
+        # What UI consumes
         self.candidates: List[Dict[str, Any]] = []
 
         self.last_data_pull: Dict[str, Any] = {
             "status": "idle",
             "updated_at": None,
             "notes": "No data pulled yet.",
-            "counts": {"ethereum": 0, "bsc": 0, "candidates": 0},
+            "counts": {"total_pairs": 0, "candidates": 0},
         }
 
         # Live UI state
@@ -89,7 +91,7 @@ class AppState:
         self._stop_event = asyncio.Event()
 
 
-def dexpair_to_risk_input(p) -> Dict[str, Any]:
+def dexpair_to_risk_input(p: DexPair) -> Dict[str, Any]:
     """
     Map DexPair into RiskScanner's expected input.
     """
@@ -105,19 +107,33 @@ def dexpair_to_risk_input(p) -> Dict[str, Any]:
         "url": p.url or "",
         "base_symbol": p.base_symbol,
     }
+    
+def normalize_enabled_chains(value) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple, set)):
+        return [str(x).strip().lower() for x in value if str(x).strip()]
+    s = str(value).strip()
+    if not s:
+        return []
+    return [p.strip().lower() for p in s.split(",") if p.strip()]
 
 
 async def background_evaluation_loop(state: AppState) -> None:
     """
-    Periodic research-intelligence loop (Option B live).
-    - Regime: placeholder random for now
-    - Dex pull: multiple queries per chain, dedupe, score
-    - Risk scan: top candidates -> memory + watchlist
+    Periodic research-intelligence loop.
+
+    Key behavior:
+      - Creates a curated universe (NEW pairs + a small set of legacy tokens)
+      - Scores with MomentumEngine
+      - Routes top-N into RiskController.assess(...) (single source of truth)
     """
     interval = max(1, int(settings.periodic_eval_seconds))
 
     while not state._stop_event.is_set():
         try:
+            now = datetime.utcnow().isoformat()
+
             # -----------------------------
             # 1) Regime update (placeholder)
             # -----------------------------
@@ -136,7 +152,6 @@ async def background_evaluation_loop(state: AppState) -> None:
                 risk_mult = 1.0
                 aggr = 0.95
 
-            now = datetime.utcnow().isoformat()
             state.last_regime = {
                 "regime": regime,
                 "regime_score": regime_score,
@@ -158,80 +173,64 @@ async def background_evaluation_loop(state: AppState) -> None:
                 "status": "running",
                 "updated_at": datetime.utcnow().isoformat(),
                 "notes": "Pulling pairs…",
-                "counts": {"ethereum": 0, "bsc": 0, "candidates": 0},
+                "counts": {"total_pairs": 0, "candidates": 0},
             }
 
-            eth_queries = ["WETH", "USDT", "ETH"]
-            bsc_queries = ["WBNB", "USDT", "BNB"]
+            enabled = normalize_enabled_chains(settings.enabled_chains)
 
-            eth_pairs = []
-            for q in eth_queries:
-                eth_pairs += await state.dex.search_pairs(query=q, chain="ethereum")
+            # IMPORTANT:
+            # This method must exist on your DexScreenerClient. If your method signature uses
+            # a different name than max_new_age_minutes, update it here to match.
+            
+            universe = await state.dex.pull_trade_universe(
+                chain_allowlist=list(settings.enabled_chains),
+                max_new_age_minutes=settings.new_pair_max_age_minutes,
+                min_liquidity_usd=settings.min_liquidity_usd,
+                min_volume_h24_usd=settings.min_volume_h24_usd,
+                min_volume_h1_usd=750,
+                legacy_symbols=("WETH", "WBTC"),
+                max_results=300,
+          )
 
-            bsc_pairs = []
-            for q in bsc_queries:
-                bsc_pairs += await state.dex.search_pairs(query=q, chain="bsc")
-
-            # Deduplicate
-            seen = set()
-            merged = []
-            for p in (eth_pairs + bsc_pairs):
-                key = (p.chain_id, p.pair_address)
-                if key in seen:
-                    continue
-                seen.add(key)
-                merged.append(p)
-
-            candidates, momentum_stats = state.momentum.filter_and_score(merged)
+            candidates, momentum_stats = state.momentum.filter_and_score(universe)
             state.candidates = [c.to_dict() for c in candidates]
-
-            # -----------------------------
-            # 3) Risk scan + consensus + watchlist (top N)
-            # -----------------------------
-            top_n = candidates[: min(10, len(candidates))]
-            for c in top_n:
-                matching = next((p for p in merged if p.pair_address == c.pair_address), None)
-                if not matching:
-                    continue
-
-                pair_data = dexpair_to_risk_input(matching)
-                structured = state.risk_scanner.evaluate(pair_data)
-
-                # dev-pattern multiplier
-                state.dev_patterns.update(c.symbol, structured)
-                mult = state.dev_patterns.pattern_risk_multiplier(structured)
-                structured["composite_risk_score"] = min(float(structured["composite_risk_score"]) * mult, 10.0)
-
-                # store in memory
-                state.risk_memory.record(c.symbol, structured)
-
-                # consensus
-                consensus = state.risk_consensus.record(c.symbol, structured["composite_risk_score"])
-                score = float(structured["composite_risk_score"])
-
-                # watchlist
-                if score >= settings.risk_black_threshold:
-                    state.risk_watchlist.blacklist(
-                        c.symbol,
-                        reason=f"High risk {score:.2f} (stable={consensus.stable})",
-                        rug_probability=0.0,
-                    )
-                elif score >= settings.risk_grey_threshold:
-                    state.risk_watchlist.greylist(
-                        c.symbol,
-                        reason=f"Elevated risk {score:.2f} (stable={consensus.stable})",
-                    )
 
             state.last_data_pull = {
                 "status": "ok",
                 "updated_at": datetime.utcnow().isoformat(),
                 "notes": f"Dex pull complete. Momentum: {momentum_stats}",
-                "counts": {
-                    "ethereum": len(eth_pairs),
-                    "bsc": len(bsc_pairs),
-                    "candidates": len(state.candidates),
-                },
+                "counts": {"total_pairs": len(universe), "candidates": len(state.candidates)},
             }
+            print("ENABLED_CHAINS normalized:", enabled)
+            print("UNIVERSE STATS:", state.dex.last_universe_stats)
+
+
+            # -----------------------------
+            # 3) Risk scan via RiskController (top N)
+            # -----------------------------
+            top_n = candidates[: min(10, len(candidates))]
+            for c in top_n:
+                matching = next(
+                    (p for p in universe if p.chain_id == c.chain and p.pair_address == c.pair_address),
+                    None,
+                )
+                if not matching:
+                    continue
+
+                pair_data = dexpair_to_risk_input(matching)
+
+                # ONE call: updates memory, watchlist, consensus, patterns, etc.
+                state.risk_controller.assess(
+                    token=c.symbol,
+                    chain=c.chain,
+                    pair_data=pair_data,
+                    signal_context={
+                        "source": "dexscreener",
+                        "url": c.url,
+                        "momentum_score": c.score,
+                        "regime": state.last_regime,
+                    },
+                )
 
         except Exception as e:
             state.last_eval = {
@@ -243,7 +242,7 @@ async def background_evaluation_loop(state: AppState) -> None:
                 "status": "error",
                 "updated_at": datetime.utcnow().isoformat(),
                 "notes": f"Data pull failed: {repr(e)}",
-                "counts": {"ethereum": 0, "bsc": 0, "candidates": 0},
+                "counts": {"total_pairs": 0, "candidates": 0},
             }
 
         await asyncio.sleep(interval)
@@ -265,6 +264,7 @@ def create_app(state: Optional[AppState] = None) -> FastAPI:
 
     @app.on_event("startup")
     async def _startup():
+        await state.dex.startup()  # IMPORTANT: create the shared session once
         state._stop_event.clear()
         state._bg_task = asyncio.create_task(background_evaluation_loop(state))
         state.last_eval = {
@@ -281,11 +281,17 @@ def create_app(state: Optional[AppState] = None) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await state._bg_task
             state._bg_task = None
+        await state.dex.close()
 
     @app.get("/health")
     def health():
         state.last_heartbeat_at = datetime.utcnow().isoformat()
-        return {"ok": True, "env": settings.environment, "debug": settings.debug, "time": state.last_heartbeat_at}
+        return {
+            "ok": True,
+            "env": settings.environment,
+            "debug": settings.debug,
+            "time": state.last_heartbeat_at,
+        }
 
     @app.get("/api/config")
     def api_config():
@@ -326,6 +332,64 @@ def create_app(state: Optional[AppState] = None) -> FastAPI:
                 "last_data_pull": state.last_data_pull,
             },
         }
+
+    @app.get("/api/debug/dex")
+    async def api_debug_dex(q: str = Query(...), chain: Optional[str] = None):
+        allow = [chain] if chain else None
+        pairs = await state.dex.search_pairs(query=q, chain_allowlist=allow)
+
+        chain_counts: Dict[str, int] = {}
+        for p in pairs:
+            chain_counts[p.chain_id] = chain_counts.get(p.chain_id, 0) + 1
+
+        sample = pairs[-1].__dict__ if pairs else None
+        if sample and "raw" in sample:
+            sample.pop("raw", None)
+
+        return {
+            "q": q,
+            "chain": chain,
+            "count": len(pairs),
+            "chain_id_counts": chain_counts,
+            "sample": sample,
+        }
+        
+    @app.get("/api/debug/universe")
+    async def api_debug_universe():
+        enabled = list(settings.enabled_chains)
+
+        universe = await state.dex.pull_trade_universe(
+            chain_allowlist=enabled,
+            max_new_age_minutes=settings.new_pair_max_age_minutes,
+            min_liquidity_usd=settings.min_liquidity_usd,
+            min_volume_h24_usd=settings.min_volume_h24_usd,
+            min_volume_h1_usd=0,
+            legacy_symbols=("WETH", "WBTC"),
+            max_results=300,
+            supplement_with_search=True,
+        )
+
+        # show what the client thinks happened
+        stats = getattr(state.dex, "last_universe_stats", None)
+
+        # show a few sample pairs to confirm chainId + ageMinutes are coming through
+        sample = []
+        for p in universe[:5]:
+            sample.append(
+                {
+                    "chain_id": p.chain_id,
+                    "base_symbol": p.base_symbol,
+                    "quote_symbol": p.quote_symbol,
+                    "liq": p.liquidity_usd,
+                    "vol24": p.volume_h24,
+                    "vol1": p.volume_h1,
+                    "age_min": p.age_minutes,
+                    "url": p.url,
+                }
+            )
+
+        return {"enabled_chains": enabled, "universe_count": len(universe), "stats": stats, "sample": sample}
+
 
     @app.websocket("/ws/live")
     async def ws_live(websocket: WebSocket):

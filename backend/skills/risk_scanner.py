@@ -1,5 +1,3 @@
-
-
 from __future__ import annotations
 
 from typing import Any, Dict
@@ -98,3 +96,5 @@ class RiskScanner:
         For now, it returns 1.0 (no change).
         """
         return 1.0
+    
+    

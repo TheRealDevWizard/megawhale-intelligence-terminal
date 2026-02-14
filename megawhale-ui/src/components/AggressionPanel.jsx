@@ -1,13 +1,37 @@
+import Card from "./ui/Card";
+import Badge from "./ui/Badge";
+import { n2 } from "../lib/format";
+
 export default function AggressionPanel({ regime }) {
+  const bias = regime?.aggression_bias;
+
+  const guidance =
+    typeof bias === "number"
+      ? bias >= 1.05
+        ? "Lean into momentum. Size up A+ setups."
+        : bias <= 0.9
+        ? "Trade smaller. Be selective, protect downside."
+        : "Balanced posture. Let scoring + risk gates drive selection."
+      : "—";
+
   return (
-    <div className="bg-gray-900 p-4 rounded-xl shadow-lg">
-      <h2 className="text-xl text-cyan-400 mb-2">Aggression</h2>
-      <div className="text-lg">
-        Bias: <span className="text-white">{regime?.aggression_bias ?? "—"}</span>
+    <Card title="Aggression" right={<Badge tone="cyan">AUTO</Badge>}>
+      <div className="flex items-end justify-between">
+        <div>
+          <div className="text-xs text-slate-400">Bias</div>
+          <div className="mt-1 text-3xl font-extrabold tracking-tight">
+            {typeof bias === "number" ? n2(bias, 2) : "—"}
+          </div>
+        </div>
+
+        <div className="text-xs text-slate-500">(Regime-adjusted)</div>
       </div>
-      <div className="text-xs text-gray-400 mt-2">
-        (Auto-adjusted by regime engine)
+
+      <div className="mt-4 rounded-xl border border-slate-800/70 bg-slate-900/30 p-4 text-sm text-slate-200">
+        {guidance}
       </div>
-    </div>
+    </Card>
   );
 }
+
+

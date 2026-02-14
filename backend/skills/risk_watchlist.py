@@ -1,6 +1,4 @@
 
-# backend/skills/risk_watchlist.py
-
 from __future__ import annotations
 
 from dataclasses import dataclass
