@@ -6,6 +6,11 @@ function makeSocket() {
   return new WebSocket(`${proto}//${u.host}/ws/live`);
 }
 
+// ✅ Backward-compatible export (in case any file still imports makeLiveSocket)
+export function makeLiveSocket() {
+  return makeSocket();
+}
+
 /**
  * connectLiveSocket({
  *   onStatus: (statusStr) => void,
@@ -28,7 +33,9 @@ export function connectLiveSocket({ onStatus, onMessage }) {
       timer = null;
     }
     if (ws) {
-      try { ws.close(); } catch {}
+      try {
+        ws.close();
+      } catch {}
       ws = null;
     }
   };
@@ -55,8 +62,8 @@ export function connectLiveSocket({ onStatus, onMessage }) {
     };
 
     ws.onerror = () => {
-      // onclose will handle reconnect
       setStatus("error");
+      // onclose handles reconnect
     };
 
     ws.onmessage = (event) => {

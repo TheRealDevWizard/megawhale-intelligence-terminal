@@ -38,7 +38,7 @@ export default function Dashboard() {
   const [wsStatus, setWsStatus] = useState("disconnected");
   const [error, setError] = useState(null);
 
-  // session history for charts
+  // ✅ session history for charts
   const [history, setHistory] = useState({
     regime: [], // [{t, score}]
     topScore: [], // [{t, score}]
@@ -72,12 +72,11 @@ export default function Dashboard() {
     setDrawerOpen(true);
   };
 
-  // theme marker (optional)
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // keyboard shortcuts: / focus search, j/k move, enter open, esc close, t theme, c compact
+  // keyboard shortcuts
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -126,7 +125,6 @@ export default function Dashboard() {
     return () => window.removeEventListener("keydown", onKey);
   }, [candidates, selectedKey]);
 
-  // toast when new leader appears
   const maybeToastNewLeader = (nextCandidates) => {
     if (!Array.isArray(nextCandidates) || nextCandidates.length === 0) return;
     const top = nextCandidates[0];
@@ -135,8 +133,7 @@ export default function Dashboard() {
 
     const prev = lastTopRef.current;
     const isNewLeader = prev.key && prev.key !== topKey;
-    const scoreJump =
-      prev.score !== null && topScore !== null ? topScore - prev.score : 0;
+    const scoreJump = prev.score !== null && topScore !== null ? topScore - prev.score : 0;
 
     const shouldToast =
       (!prev.key && topScore !== null) ||
@@ -150,9 +147,7 @@ export default function Dashboard() {
           {
             id,
             title: "New top candidate",
-            body: `${top.symbol} (${top.chain}) • score ${
-              topScore?.toFixed?.(2) ?? "—"
-            }`,
+            body: `${top.symbol} (${top.chain}) • score ${topScore?.toFixed?.(2) ?? "—"}`,
             tone: "good",
             ttlMs: 4500,
           },
@@ -167,26 +162,22 @@ export default function Dashboard() {
     lastTopRef.current = { key: topKey, score: topScore };
   };
 
-  // push chart points from a snapshot
   const ingestSnapshotIntoHistory = (snapshot) => {
     const t = nowIso();
 
-    const score =
-      typeof snapshot?.regime?.regime_score === "number"
-        ? snapshot.regime.regime_score
-        : null;
+    const regimeScore =
+      typeof snapshot?.regime?.regime_score === "number" ? snapshot.regime.regime_score : null;
 
     const top = deriveTopScore(snapshot?.candidates);
     const n = Array.isArray(snapshot?.candidates) ? snapshot.candidates.length : 0;
 
     setHistory((h) => ({
-      regime: score === null ? h.regime : pushSeries(h.regime, { t, score }, 240),
+      regime: regimeScore === null ? h.regime : pushSeries(h.regime, { t, score: regimeScore }, 240),
       topScore: top === null ? h.topScore : pushSeries(h.topScore, { t, score: top }, 240),
       candidatesCount: pushSeries(h.candidatesCount, { t, n }, 240),
     }));
   };
 
-  // WS connection (with reconnect/backoff handled inside connectLiveSocket)
   useEffect(() => {
     let stop = null;
 
@@ -208,7 +199,6 @@ export default function Dashboard() {
 
         setData((prev) => {
           const next = { ...(prev || {}) };
-
           if (msg.regime) next.regime = msg.regime;
           if (msg.risk) next.risk = msg.risk;
           if (msg.candidates) next.candidates = msg.candidates;
@@ -220,7 +210,6 @@ export default function Dashboard() {
 
           ingestSnapshotIntoHistory(next);
           maybeToastNewLeader(next.candidates);
-
           return next;
         });
       },
@@ -250,10 +239,7 @@ export default function Dashboard() {
 
   return (
     <div className={`min-h-screen ${pageBg}`}>
-      <ToastStack
-        toasts={toasts}
-        onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
-      />
+      <ToastStack toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
 
       <HeaderBar
         wsStatus={wsStatus}
@@ -269,9 +255,11 @@ export default function Dashboard() {
           <div className="col-span-12 lg:col-span-4">
             <RegimePanel regime={data?.regime} lastEval={data?.meta?.last_eval} compact={compact} />
           </div>
+
           <div className="col-span-12 lg:col-span-4">
             <AggressionPanel regime={data?.regime} compact={compact} />
           </div>
+
           <div className="col-span-12 lg:col-span-4">
             <PortfolioPanel compact={compact} />
           </div>
